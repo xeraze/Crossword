@@ -49,10 +49,10 @@ The `dist/` directory is intentionally excluded from Git. Published binaries sho
 
 ```text
 .
-├── crossword/   # Crossword grid and generation
-├── game/        # Game state and gameplay logic
-├── ui/          # Fyne widgets and interface
-├── dist/        # Local build output (not tracked by Git)
+├── crossword/   Crossword grid and generation
+├── game/        Game state and gameplay logic
+├── ui/          Fyne widgets and interface
+├── dist/        Local build output (not tracked by Git)
 ├── main.go
 ├── go.mod
 └── go.sum
