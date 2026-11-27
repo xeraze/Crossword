@@ -99,16 +99,15 @@ func (g *CrosswordGrid) canPlace(word string, row, col int, isHor bool) bool {
 
 func (g *CrosswordGrid) countCrossings(word string, row, col int, isHor bool) int {
 	runes := []rune(word)
-	n := len(runes)
 	count := 0
-	for i := 0; i < n; i++ {
+	for i, letter := range runes {
 		var r, c int
 		if isHor {
 			r, c = row, col+i
 		} else {
 			r, c = row+i, col
 		}
-		if !g.Cells[r][c].IsBlack && g.Cells[r][c].Letter == runes[i] {
+		if !g.Cells[r][c].IsBlack && g.Cells[r][c].Letter == letter {
 			count++
 		}
 	}
@@ -116,28 +115,44 @@ func (g *CrosswordGrid) countCrossings(word string, row, col int, isHor bool) in
 }
 
 func (g *CrosswordGrid) placeWord(word string, row, col int, isHor bool) {
-	runes := []rune(word)
-	for i, r := range runes {
-		var cr, cc int
+	for i, letter := range []rune(word) {
+		var r, c int
 		if isHor {
-			cr, cc = row, col+i
+			r, c = row, col+i
 		} else {
-			cr, cc = row+i, col
+			r, c = row+i, col
 		}
-		g.Cells[cr][cc] = Cell{Letter: r, IsBlack: false}
+		g.Cells[r][c] = Cell{Letter: letter, IsBlack: false}
 	}
 }
 
-func (g *CrosswordGrid) removeWord(word string, row, col int, isHor bool) {
-	runes := []rune(word)
-	for i := range runes {
-		var cr, cc int
-		if isHor {
-			cr, cc = row, col+i
-		} else {
-			cr, cc = row+i, col
+func (g *CrosswordGrid) cellUsedByPlacedWord(row, col int) bool {
+	for _, placed := range g.PlacedWords {
+		length := len([]rune(placed.Word))
+		if placed.IsHor {
+			if row == placed.Row && col >= placed.Col && col < placed.Col+length {
+				return true
+			}
+		} else if col == placed.Col && row >= placed.Row && row < placed.Row+length {
+			return true
 		}
-		g.Cells[cr][cc] = Cell{IsBlack: true}
+	}
+	return false
+}
+
+func (g *CrosswordGrid) removeWord(word string, row, col int, isHor bool) {
+	for i := range []rune(word) {
+		var r, c int
+		if isHor {
+			r, c = row, col+i
+		} else {
+			r, c = row+i, col
+		}
+
+		// Keep cells that are still occupied by a previously placed word.
+		if !g.cellUsedByPlacedWord(r, c) {
+			g.Cells[r][c] = Cell{IsBlack: true}
+		}
 	}
 }
 
@@ -189,51 +204,57 @@ func (g *CrosswordGrid) solve(inputs []wordInput, idx int) bool {
 		return true
 	}
 
-	w := inputs[idx]
-	type pos struct {
+	word := inputs[idx]
+	type position struct {
 		row, col int
 		isHor    bool
 	}
-	var positions []pos
+
+	var positions []position
 	for row := 0; row < g.Height; row++ {
 		for col := 0; col < g.Width; col++ {
 			for _, isHor := range []bool{true, false} {
-				if g.canPlace(w.Word, row, col, isHor) {
-					if idx > 0 && g.countCrossings(w.Word, row, col, isHor) == 0 {
-						continue
-					}
-					positions = append(positions, pos{row, col, isHor})
+				if !g.canPlace(word.Word, row, col, isHor) {
+					continue
 				}
+				if idx > 0 && g.countCrossings(word.Word, row, col, isHor) == 0 {
+					continue
+				}
+				positions = append(positions, position{row, col, isHor})
 			}
 		}
 	}
+
 	rand.Shuffle(len(positions), func(i, j int) {
 		positions[i], positions[j] = positions[j], positions[i]
 	})
 
 	for _, p := range positions {
-		g.placeWord(w.Word, p.row, p.col, p.isHor)
+		g.placeWord(word.Word, p.row, p.col, p.isHor)
 		g.PlacedWords = append(g.PlacedWords, PlacedWord{
-			Word: w.Word, Clue: w.Clue, Row: p.row, Col: p.col, IsHor: p.isHor,
+			Word: word.Word, Clue: word.Clue,
+			Row: p.row, Col: p.col, IsHor: p.isHor,
 		})
+
 		if g.solve(inputs, idx+1) {
 			return true
 		}
+
 		g.PlacedWords = g.PlacedWords[:len(g.PlacedWords)-1]
-		g.removeWord(w.Word, p.row, p.col, p.isHor)
+		g.removeWord(word.Word, p.row, p.col, p.isHor)
 	}
 	return false
 }
 
 func (g *CrosswordGrid) assignNumbers() {
-	type wordPos struct {
+	type wordPosition struct {
 		row, col int
-		isHor    bool
 		idx      int
 	}
-	var positions []wordPos
-	for i, w := range g.PlacedWords {
-		positions = append(positions, wordPos{w.Row, w.Col, w.IsHor, i})
+
+	positions := make([]wordPosition, 0, len(g.PlacedWords))
+	for i, word := range g.PlacedWords {
+		positions = append(positions, wordPosition{word.Row, word.Col, i})
 	}
 	sort.Slice(positions, func(i, j int) bool {
 		if positions[i].row != positions[j].row {
@@ -241,10 +262,18 @@ func (g *CrosswordGrid) assignNumbers() {
 		}
 		return positions[i].col < positions[j].col
 	})
-	num := 1
+
+	startNumbers := make(map[[2]int]int)
+	nextNumber := 1
 	for _, p := range positions {
-		g.Cells[p.row][p.col].Number = num
-		g.PlacedWords[p.idx].Num = num
-		num++
+		key := [2]int{p.row, p.col}
+		number, exists := startNumbers[key]
+		if !exists {
+			number = nextNumber
+			startNumbers[key] = number
+			g.Cells[p.row][p.col].Number = number
+			nextNumber++
+		}
+		g.PlacedWords[p.idx].Num = number
 	}
 }
