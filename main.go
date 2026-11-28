@@ -17,6 +17,8 @@ import (
 
 func main() {
 	a := app.New()
+	a.Settings().SetTheme(&ui.DarkCrosswordTheme{})
+
 	w := a.NewWindow("Кросворд — Історія України")
 	w.Resize(fyne.NewSize(1200, 750))
 

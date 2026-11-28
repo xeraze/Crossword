@@ -14,7 +14,7 @@ import (
 
 type Sidebar struct {
 	Game       *game.GameState
-	ClueText   *canvas.Text
+	ClueText   *widget.Label
 	TimerText  *canvas.Text
 	StatusText *canvas.Text
 	OnRefresh  func()
@@ -27,9 +27,8 @@ func NewSidebar(gs *game.GameState) *Sidebar {
 }
 
 func (s *Sidebar) Build() fyne.CanvasObject {
-	s.ClueText = canvas.NewText("Оберіть клітинку", color.RGBA{220, 225, 235, 255})
-	s.ClueText.TextSize = 14
-	s.ClueText.TextStyle = fyne.TextStyle{Bold: true}
+	s.ClueText = widget.NewLabel("Оберіть клітинку")
+	s.ClueText.Wrapping = fyne.TextWrapWord
 
 	s.TimerText = canvas.NewText("00:00", color.RGBA{200, 210, 225, 255})
 	s.TimerText.TextSize = 22
@@ -39,148 +38,109 @@ func (s *Sidebar) Build() fyne.CanvasObject {
 	s.StatusText.TextSize = 14
 	s.StatusText.TextStyle = fyne.TextStyle{Bold: true}
 
-	clueTitle := canvas.NewText("Поточне питання:", color.RGBA{160, 170, 185, 255})
+	clueTitle := canvas.NewText("ПОТОЧНЕ ПИТАННЯ", color.RGBA{160, 170, 185, 255})
 	clueTitle.TextSize = 11
+	clueTitle.TextStyle = fyne.TextStyle{Bold: true}
 
-	dirBtn := widget.NewButton("Змінити напрямок (Пробіл)", func() {
+	dirBtn := widget.NewButton("Змінити напрямок · Пробіл", func() {
 		s.Game.ToggleDirection()
-		if s.OnRefresh != nil {
-			s.OnRefresh()
-		}
+		s.refresh()
 	})
-
-	checkBtn := widget.NewButton("Перевірити", func() {
+	checkBtn := widget.NewButton("Перевірити відповіді", func() {
 		s.Game.CheckAnswers()
-		if s.OnRefresh != nil {
-			s.OnRefresh()
-		}
+		s.refresh()
 	})
 	checkBtn.Importance = widget.HighImportance
-
-	hintBtn := widget.NewButton("Підказка (літера)", func() {
+	hintBtn := widget.NewButton("Відкрити літеру", func() {
 		s.Game.RevealLetter()
-		if s.OnRefresh != nil {
-			s.OnRefresh()
-		}
+		s.refresh()
 	})
-
 	revealBtn := widget.NewButton("Показати відповіді", func() {
 		s.Game.RevealAll()
-		if s.OnRefresh != nil {
-			s.OnRefresh()
-		}
+		s.refresh()
 	})
-
-	resetBtn := widget.NewButton("Нове слово", func() {
+	newGameBtn := widget.NewButton("Нова гра", func() {
 		if s.OnNewGame != nil {
 			s.OnNewGame()
 		}
 	})
 
 	s.clueList = s.buildClueList()
-
 	clueScroll := container.NewVScroll(s.clueList)
-
-	topSection := container.NewVBox(
-		clueTitle,
-		s.ClueText,
-		widget.NewSeparator(),
-	)
-
+	topSection := container.NewVBox(clueTitle, s.ClueText, widget.NewSeparator())
 	bottomSection := container.NewVBox(
-		s.TimerText,
-		s.StatusText,
-		widget.NewSeparator(),
-		dirBtn,
-		checkBtn,
-		hintBtn,
-		revealBtn,
-		widget.NewSeparator(),
-		resetBtn,
+		s.TimerText, s.StatusText, widget.NewSeparator(),
+		dirBtn, checkBtn, hintBtn, revealBtn, widget.NewSeparator(), newGameBtn,
 	)
-
 	return container.NewBorder(topSection, bottomSection, nil, nil, clueScroll)
 }
 
+func (s *Sidebar) addClueSection(title string, horizontal bool) {
+	sectionTitle := canvas.NewText(title, color.RGBA{180, 190, 205, 255})
+	sectionTitle.TextSize = 13
+	sectionTitle.TextStyle = fyne.TextStyle{Bold: true}
+	s.clueList.Add(sectionTitle)
+
+	for _, word := range s.Game.Grid.PlacedWords {
+		if word.IsHor != horizontal {
+			continue
+		}
+		w := word
+		button := widget.NewButton(fmt.Sprintf("%d. %s", w.Num, w.Clue), func() {
+			s.Game.SelectWord(w.Num, w.IsHor)
+			s.refresh()
+		})
+		button.Alignment = widget.ButtonAlignLeading
+		button.Importance = widget.LowImportance
+		s.clueList.Add(button)
+	}
+}
+
 func (s *Sidebar) buildClueList() *fyne.Container {
-	acrossTitle := canvas.NewText("По горизонталі:", color.RGBA{180, 190, 205, 255})
-	acrossTitle.TextSize = 13
-	acrossTitle.TextStyle = fyne.TextStyle{Bold: true}
-
-	downTitle := canvas.NewText("По вертикалі:", color.RGBA{180, 190, 205, 255})
-	downTitle.TextSize = 13
-	downTitle.TextStyle = fyne.TextStyle{Bold: true}
-
-	list := container.NewVBox(acrossTitle)
-	for _, w := range s.Game.Grid.PlacedWords {
-		if w.IsHor {
-			t := canvas.NewText(fmt.Sprintf("%d. %s", w.Num, w.Clue), color.RGBA{185, 195, 210, 255})
-			t.TextSize = 11
-			list.Add(t)
-		}
-	}
+	list := container.NewVBox()
+	s.clueList = list
+	s.addClueSection("ПО ГОРИЗОНТАЛІ", true)
 	list.Add(widget.NewSeparator())
-	list.Add(downTitle)
-	for _, w := range s.Game.Grid.PlacedWords {
-		if !w.IsHor {
-			t := canvas.NewText(fmt.Sprintf("%d. %s", w.Num, w.Clue), color.RGBA{185, 195, 210, 255})
-			t.TextSize = 11
-			list.Add(t)
-		}
-	}
+	s.addClueSection("ПО ВЕРТИКАЛІ", false)
 	return list
 }
 
 func (s *Sidebar) RebuildClues() {
-	for _, obj := range s.clueList.Objects {
-		s.clueList.Remove(obj)
+	if s.clueList == nil {
+		return
 	}
-
-	acrossTitle := canvas.NewText("По горизонталі:", color.RGBA{180, 190, 205, 255})
-	acrossTitle.TextSize = 13
-	acrossTitle.TextStyle = fyne.TextStyle{Bold: true}
-
-	downTitle := canvas.NewText("По вертикалі:", color.RGBA{180, 190, 205, 255})
-	downTitle.TextSize = 13
-	downTitle.TextStyle = fyne.TextStyle{Bold: true}
-
-	s.clueList.Add(acrossTitle)
-	for _, w := range s.Game.Grid.PlacedWords {
-		if w.IsHor {
-			t := canvas.NewText(fmt.Sprintf("%d. %s", w.Num, w.Clue), color.RGBA{185, 195, 210, 255})
-			t.TextSize = 11
-			s.clueList.Add(t)
-		}
-	}
+	s.clueList.Objects = nil
+	s.addClueSection("ПО ГОРИЗОНТАЛІ", true)
 	s.clueList.Add(widget.NewSeparator())
-	s.clueList.Add(downTitle)
-	for _, w := range s.Game.Grid.PlacedWords {
-		if !w.IsHor {
-			t := canvas.NewText(fmt.Sprintf("%d. %s", w.Num, w.Clue), color.RGBA{185, 195, 210, 255})
-			t.TextSize = 11
-			s.clueList.Add(t)
-		}
-	}
+	s.addClueSection("ПО ВЕРТИКАЛІ", false)
 	s.clueList.Refresh()
+}
+
+func (s *Sidebar) refresh() {
+	if s.OnRefresh != nil {
+		s.OnRefresh()
+	}
 }
 
 func (s *Sidebar) Refresh() {
 	clue := s.Game.GetCurrentClue()
 	if clue == "" {
-		clue = "Оберіть клітинку"
+		clue = "Оберіть клітинку або питання зі списку"
 	}
-	s.ClueText.Text = clue
-	s.ClueText.Refresh()
+	s.ClueText.SetText(clue)
 
 	elapsed := s.Game.Elapsed
+	if !s.Game.Finished {
+		elapsed = time.Since(s.Game.StartTime)
+	}
 	minutes := int(elapsed.Minutes())
 	seconds := int(elapsed.Seconds()) % 60
 	s.TimerText.Text = fmt.Sprintf("%02d:%02d", minutes, seconds)
 	s.TimerText.Refresh()
 
 	if s.Game.Finished {
-		s.StatusText.Text = "Вітаємо! Кросворд розв'язано!"
-		s.StatusText.Color = color.RGBA{80, 210, 110, 255}
+		s.StatusText.Text = "Кросворд розв'язано"
+		s.StatusText.Color = color.RGBA{80, 170, 110, 255}
 	} else {
 		s.StatusText.Text = ""
 	}
@@ -197,8 +157,9 @@ func (s *Sidebar) StartTimer(done chan struct{}) {
 				return
 			case <-ticker.C:
 				fyne.Do(func() {
-					s.Game.Elapsed = time.Since(s.Game.StartTime)
-					s.Refresh()
+					if !s.Game.Finished {
+						s.Refresh()
+					}
 				})
 			}
 		}
