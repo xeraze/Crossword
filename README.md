@@ -1,19 +1,24 @@
 # Crossword
 
-A desktop crossword puzzle about the history of Ukraine, built with Go and [Fyne](https://fyne.io/).
+A desktop crossword puzzle game focused on the history of Ukraine, built with Go and [Fyne](https://fyne.io/).
 
-This project was originally created as a learning project to practise Go, application structure, game-state management, crossword generation, and desktop UI development.
+The project started as a learning project to explore Go, application architecture, game-state management, crossword generation, and desktop UI development.
+
+![Preview](assets/preview.png)
 
 ## Features
 
-- Random crossword generation from a built-in Ukrainian word and clue list
+- Random crossword generation using a built-in Ukrainian history vocabulary
 - Interactive crossword grid
 - Horizontal and vertical navigation
-- Keyboard input and direction switching
+- Keyboard controls and direction switching
+- QWERTY-to-Ukrainian keyboard mapping
 - Answer checking
-- Single-letter hints and full answer reveal
-- Elapsed-time display
-- New game generation
+- Single-letter hints
+- Full answer reveal
+- Elapsed-time tracking
+- New puzzle generation
+- Custom dark theme
 
 ## Tech stack
 
@@ -23,11 +28,14 @@ This project was originally created as a learning project to practise Go, applic
 ## Requirements
 
 - Go 1.26.5 or a compatible newer version
-- A C compiler and the platform-specific dependencies required by Fyne for desktop builds
+- A C compiler
+- Platform-specific dependencies required by Fyne
 
-See the [Fyne installation guide](https://docs.fyne.io/started/) for platform-specific setup.
+See the [Fyne installation guide](https://docs.fyne.io/started/) for setup instructions.
 
 ## Run locally
+
+Clone the repository and run:
 
 ```bash
 go mod download
@@ -36,31 +44,59 @@ go run .
 
 ## Build
 
-The following command builds the Windows executable into the local `dist` directory:
+To build the application for Windows:
 
 ```powershell
-New-Item -ItemType Directory -Force dist
-go build -o dist/crossword.exe .
+New-Item -ItemType Directory -Force .\dist
+go build -ldflags="-H=windowsgui" -o .\dist\crossword.exe .
 ```
 
-The `dist/` directory is intentionally excluded from Git. Published binaries should be attached to GitHub Releases rather than committed to the source repository.
+The `-H=windowsgui` linker flag prevents an additional console window from opening when the application starts.
+
+The executable is placed in the local `dist/` directory. This directory is excluded from Git.
+
+For distribution, attach compiled binaries to GitHub Releases rather than committing them to the source repository.
 
 ## Project structure
 
 ```text
 .
-├── crossword/   Crossword grid and generation
-├── game/        Game state and gameplay logic
-├── ui/          Fyne widgets and interface
-├── dist/        Local build output (not tracked by Git)
+├── assets/
+│   ├── logo.png
+│   ├── icon.ico
+│   └── preview.png
+├── crossword/
+│   └── Crossword generation and grid logic
+├── game/
+│   └── Game state and gameplay logic
+├── ui/
+│   └── Fyne widgets and interface
+├── dist/
+│   └── Local build output (not tracked)
 ├── main.go
 ├── go.mod
 └── go.sum
 ```
 
+## Development
+
+Format the source code:
+
+```bash
+gofmt -w .
+```
+
+Run the tests:
+
+```bash
+go test ./...
+```
+
 ## Project status
 
-This is a completed learning project, not a production-grade educational platform. The crossword vocabulary and clues are currently embedded in the source code.
+This is a completed learning project rather than a production-grade educational platform.
+
+The crossword vocabulary and clues are currently built into the source code.
 
 ## License
 
