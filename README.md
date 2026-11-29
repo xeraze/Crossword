@@ -1,10 +1,11 @@
+
 # Crossword
 
 A desktop crossword puzzle game focused on the history of Ukraine, built with Go and [Fyne](https://fyne.io/).
 
-The project started as a learning project to explore Go, application architecture, game-state management, crossword generation, and desktop UI development.
-
-![Preview](assets/preview.png)
+<p align="center">
+  <img src="assets/preview.png" alt="Application preview" width="900">
+</p>
 
 ## Features
 
@@ -13,12 +14,11 @@ The project started as a learning project to explore Go, application architectur
 - Horizontal and vertical navigation
 - Keyboard controls and direction switching
 - QWERTY-to-Ukrainian keyboard mapping
-- Answer checking
+- Answer checking with incorrect-cell highlighting
 - Single-letter hints
 - Full answer reveal
 - Elapsed-time tracking
 - New puzzle generation
-- Custom dark theme
 
 ## Tech stack
 
@@ -44,49 +44,50 @@ go run .
 
 ## Build
 
-To build the application for Windows:
+To build the application for Windows x64:
 
 ```powershell
 New-Item -ItemType Directory -Force .\dist
-go build -ldflags="-H=windowsgui" -o .\dist\crossword.exe .
+go build -ldflags="-H=windowsgui" -o .\dist\Crossword.exe .
 ```
 
 The `-H=windowsgui` linker flag prevents an additional console window from opening when the application starts.
-
-The executable is placed in the local `dist/` directory. This directory is excluded from Git.
-
-For distribution, attach compiled binaries to GitHub Releases rather than committing them to the source repository.
 
 ## Project structure
 
 ```text
 .
 ├── assets/
-│   ├── logo.png
 │   ├── icon.ico
+│   ├── logo.png
 │   └── preview.png
 ├── crossword/
-│   └── Crossword generation and grid logic
+│   ├── data.go
+│   ├── generator.go
+│   └── generator_test.go
 ├── game/
-│   └── Game state and gameplay logic
+│   ├── game.go
+│   └── game_test.go
 ├── ui/
-│   └── Fyne widgets and interface
-├── dist/
-│   └── Local build output (not tracked)
+│   ├── grid.go
+│   ├── sidebar.go
+│   └── theme.go
+├── rsrc_windows_amd64.syso
 ├── main.go
 ├── go.mod
-└── go.sum
+├── go.sum
+└── LICENSE
 ```
 
 ## Development
 
-Format the source code:
+Format Go source files:
 
 ```bash
-gofmt -w .
+go fmt ./...
 ```
 
-Run the tests:
+Run all tests:
 
 ```bash
 go test ./...
@@ -94,10 +95,13 @@ go test ./...
 
 ## Project status
 
-This is a completed learning project rather than a production-grade educational platform.
-
+Crossword is a completed standalone learning project.
 The crossword vocabulary and clues are currently built into the source code.
 
 ## License
 
 This project is licensed under the MIT License. See [LICENSE](LICENSE).
+
+<p align="center">
+  <img src="assets/logo.png" alt="Crossword logo" width="128">
+</p>
