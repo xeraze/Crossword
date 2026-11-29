@@ -48,7 +48,7 @@ To build the application for Windows x64:
 
 ```powershell
 New-Item -ItemType Directory -Force .\dist
-go build -ldflags="-H=windowsgui" -o .\dist\Crossword.exe .
+go build -ldflags="-H=windowsgui" -o .\dist\crossword.exe .
 ```
 
 The `-H=windowsgui` linker flag prevents an additional console window from opening when the application starts.
@@ -62,7 +62,6 @@ The `-H=windowsgui` linker flag prevents an additional console window from openi
 │   ├── logo.png
 │   └── preview.png
 ├── crossword/
-│   ├── data.go
 │   ├── generator.go
 │   └── generator_test.go
 ├── game/
