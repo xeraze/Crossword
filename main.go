@@ -18,6 +18,7 @@ import (
 	"fyne.io/fyne/v2/layout"
 )
 
+//go:embed assets/logo.png
 var appLogo []byte
 
 func main() {
