@@ -12,9 +12,8 @@ import (
 )
 
 type cellRefs struct {
-	bg     *canvas.Rectangle
-	num    *canvas.Text
-	letter *canvas.Text
+	num, letter *canvas.Text
+	rect        *canvas.Rectangle
 }
 
 type CrosswordWidget struct {
@@ -32,91 +31,77 @@ func NewCrosswordWidget(gs *game.GameState, cellSize float32, onTap func(int, in
 	w.rebuild()
 	return w
 }
-
-func (w *CrosswordWidget) SetGame(gs *game.GameState) {
-	w.game = gs
-	w.rebuild()
-}
-
-func (w *CrosswordWidget) GetGame() *game.GameState {
-	return w.game
-}
-
-func (w *CrosswordWidget) SetOnTap(onTap func(int, int)) {
-	w.onTap = onTap
-}
-
+func (w *CrosswordWidget) SetGame(gs *game.GameState)    { w.game = gs; w.Refresh() }
+func (w *CrosswordWidget) GetGame() *game.GameState      { return w.game }
+func (w *CrosswordWidget) SetOnTap(onTap func(int, int)) { w.onTap = onTap }
 func (w *CrosswordWidget) Tapped(ev *fyne.PointEvent) {
-	col := int(ev.Position.X / w.cellSize)
-	row := int(ev.Position.Y / w.cellSize)
-	if row >= 0 && row < w.game.Grid.Height && col >= 0 && col < w.game.Grid.Width {
-		if !w.game.Grid.Cells[row][col].IsBlack && w.onTap != nil {
-			w.onTap(row, col)
-		}
+	col, row := int(ev.Position.X/w.cellSize), int(ev.Position.Y/w.cellSize)
+	if w.game != nil && row >= 0 && row < w.game.Grid.Height && col >= 0 && col < w.game.Grid.Width && !w.game.Grid.Cells[row][col].IsBlack && w.onTap != nil {
+		w.onTap(row, col)
 	}
 }
+func (w *CrosswordWidget) CreateRenderer() fyne.WidgetRenderer { return &crosswordRenderer{w: w} }
 
-func (w *CrosswordWidget) CreateRenderer() fyne.WidgetRenderer {
-	return &crosswordRenderer{w: w}
-}
+type crosswordRenderer struct{ w *CrosswordWidget }
 
-type crosswordRenderer struct {
-	w *CrosswordWidget
-}
-
-func (r *crosswordRenderer) Destroy()  {}
+func (r *crosswordRenderer) Destroy()           {}
 func (r *crosswordRenderer) Layout(_ fyne.Size) {}
 func (r *crosswordRenderer) MinSize() fyne.Size {
-	return fyne.NewSize(
-		float32(r.w.game.Grid.Width)*r.w.cellSize,
-		float32(r.w.game.Grid.Height)*r.w.cellSize,
-	)
+	return fyne.NewSize(float32(r.w.game.Grid.Width)*r.w.cellSize, float32(r.w.game.Grid.Height)*r.w.cellSize)
 }
-func (r *crosswordRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{r.w.gridObj}
-}
+func (r *crosswordRenderer) Objects() []fyne.CanvasObject { return []fyne.CanvasObject{r.w.gridObj} }
 func (r *crosswordRenderer) Refresh() {
 	g := r.w.game
+	var active *struct {
+		row, col   int
+		horizontal bool
+		length     int
+	}
+	if word := g.CurrentWord(); word != nil {
+		active = &struct {
+			row, col   int
+			horizontal bool
+			length     int
+		}{word.Row, word.Col, word.IsHor, len([]rune(word.Word))}
+	}
 	for row := 0; row < g.Grid.Height; row++ {
 		for col := 0; col < g.Grid.Width; col++ {
-			cr := &r.w.cells[row][col]
-			cell := g.Grid.Cells[row][col]
-
+			cr, cell := &r.w.cells[row][col], g.Grid.Cells[row][col]
 			if cell.IsBlack {
-				cr.bg.FillColor = color.RGBA{50, 54, 60, 255}
-				cr.bg.StrokeColor = color.RGBA{50, 54, 60, 255}
-				cr.num.Text = ""
-				cr.letter.Text = ""
+				cr.rect.FillColor = color.RGBA{27, 31, 38, 255}
+				cr.rect.StrokeColor = color.RGBA{27, 31, 38, 255}
+				cr.num.Text, cr.letter.Text = "", ""
 			} else {
-				cr.bg.FillColor = color.RGBA{255, 255, 255, 255}
-				cr.bg.StrokeColor = color.RGBA{120, 120, 125, 255}
-
-				if row == g.SelectedRow && col == g.SelectedCol {
-					cr.bg.FillColor = color.RGBA{80, 140, 220, 255}
-					cr.bg.StrokeColor = color.RGBA{60, 120, 200, 255}
-				} else if g.Board[row][col] == -2 {
-					cr.bg.FillColor = color.RGBA{255, 130, 130, 255}
+				cr.rect.FillColor = color.RGBA{48, 55, 65, 255}
+				cr.rect.StrokeColor = color.RGBA{72, 82, 96, 255}
+				if active != nil {
+					inWord := active.horizontal && row == active.row && col >= active.col && col < active.col+active.length || !active.horizontal && col == active.col && row >= active.row && row < active.row+active.length
+					if inWord {
+						cr.rect.FillColor = color.RGBA{57, 75, 96, 255}
+					}
 				}
-
+				if row < len(g.Errors) && col < len(g.Errors[row]) && g.Errors[row][col] {
+					cr.rect.FillColor = color.RGBA{105, 53, 61, 255}
+				}
+				if row == g.SelectedRow && col == g.SelectedCol {
+					cr.rect.FillColor = color.RGBA{54, 112, 174, 255}
+					cr.rect.StrokeColor = color.RGBA{112, 177, 242, 255}
+				}
 				if cell.Number > 0 {
 					cr.num.Text = fmt.Sprintf("%d", cell.Number)
 				} else {
 					cr.num.Text = ""
 				}
-
 				ch := g.Board[row][col]
 				if ch > 0 {
-					cr.letter.Text = string(ch)
-					cr.letter.Color = color.RGBA{15, 15, 20, 255}
+					cr.letter.Text, cr.letter.Color = string(ch), color.RGBA{239, 243, 249, 255}
 				} else if ch == -2 {
-					cr.letter.Text = "?"
-					cr.letter.Color = color.RGBA{180, 30, 30, 255}
+					cr.letter.Text, cr.letter.Color = "?", color.RGBA{255, 160, 160, 255}
 				} else {
 					cr.letter.Text = ""
 				}
 			}
-
-			cr.bg.Refresh()
+			cr.rect.Refresh()
 			cr.num.Refresh()
 			cr.letter.Refresh()
 		}
@@ -125,77 +110,63 @@ func (r *crosswordRenderer) Refresh() {
 
 type cellLayout struct{}
 
-func (cl *cellLayout) MinSize(_ []fyne.CanvasObject) fyne.Size {
-	return fyne.NewSize(34, 34)
-}
-
-func (cl *cellLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
-	if len(objects) >= 1 {
+func (*cellLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.NewSize(34, 34) }
+func (*cellLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	if len(objects) > 0 {
 		objects[0].Resize(size)
 		objects[0].Move(fyne.NewPos(0, 0))
 	}
-	if len(objects) >= 2 {
+	if len(objects) > 1 {
 		objects[1].Resize(fyne.NewSize(size.Width, 12))
-		objects[1].Move(fyne.NewPos(2, 0))
+		objects[1].Move(fyne.NewPos(3, 1))
 	}
-	if len(objects) >= 3 {
+	if len(objects) > 2 {
 		objects[2].Resize(fyne.NewSize(size.Width, size.Height))
-		objects[2].Move(fyne.NewPos(0, size.Height*0.25))
+		objects[2].Move(fyne.NewPos(0, size.Height*.23))
 	}
 }
-
 func (w *CrosswordWidget) rebuild() {
 	g := w.game.Grid
 	w.cells = make([][]cellRefs, g.Height)
-	var rows []fyne.CanvasObject
-
+	rows := make([]fyne.CanvasObject, 0, g.Height)
 	for row := 0; row < g.Height; row++ {
 		w.cells[row] = make([]cellRefs, g.Width)
-		var cells []fyne.CanvasObject
+		cells := make([]fyne.CanvasObject, 0, g.Width)
 		for col := 0; col < g.Width; col++ {
 			cell := g.Cells[row][col]
-
-			bg := canvas.NewRectangle(color.RGBA{255, 255, 255, 255})
-			bg.StrokeColor = color.RGBA{120, 120, 125, 255}
-			bg.StrokeWidth = 1
-
+			rect := canvas.NewRectangle(color.RGBA{48, 55, 65, 255})
+			rect.StrokeColor = color.RGBA{72, 82, 96, 255}
+			rect.StrokeWidth = 1
 			if cell.IsBlack {
-				bg.FillColor = color.RGBA{50, 54, 60, 255}
-				bg.StrokeColor = color.RGBA{50, 54, 60, 255}
+				rect.FillColor = color.RGBA{27, 31, 38, 255}
+				rect.StrokeColor = rect.FillColor
 			}
-
-			numLabel := canvas.NewText("", color.RGBA{50, 50, 55, 255})
-			numLabel.TextSize = 9
-			numLabel.Alignment = fyne.TextAlignLeading
+			num := canvas.NewText("", color.RGBA{165, 178, 195, 255})
+			num.TextSize = 9
+			num.Alignment = fyne.TextAlignLeading
 			if cell.Number > 0 {
-				numLabel.Text = fmt.Sprintf("%d", cell.Number)
+				num.Text = fmt.Sprintf("%d", cell.Number)
 			}
-
-			letterLabel := canvas.NewText("", color.RGBA{15, 15, 20, 255})
-			letterLabel.TextSize = 16
-			letterLabel.TextStyle = fyne.TextStyle{Bold: true}
-			letterLabel.Alignment = fyne.TextAlignCenter
-
-			w.cells[row][col] = cellRefs{bg: bg, num: numLabel, letter: letterLabel}
-
-			cellContent := container.New(&cellLayout{}, bg, numLabel, letterLabel)
-
+			letter := canvas.NewText("", color.RGBA{239, 243, 249, 255})
+			letter.TextSize = 16
+			letter.TextStyle = fyne.TextStyle{Bold: true}
+			letter.Alignment = fyne.TextAlignCenter
+			w.cells[row][col] = cellRefs{rect: rect, num: num, letter: letter}
+			content := container.New(&cellLayout{}, rect, num, letter)
 			if !cell.IsBlack {
-				r, c := row, col
-				tapBtn := widget.NewButton("", func() {
+				rr, cc := row, col
+				btn := widget.NewButton("", func() {
 					if w.onTap != nil {
-						w.onTap(r, c)
+						w.onTap(rr, cc)
 					}
 				})
-				outer := container.NewStack(tapBtn, cellContent)
-				cells = append(cells, outer)
+				btn.Importance = widget.LowImportance
+				cells = append(cells, container.NewStack(btn, content))
 			} else {
-				cells = append(cells, cellContent)
+				cells = append(cells, content)
 			}
 		}
-		rowBox := container.NewHBox(cells...)
-		rows = append(rows, rowBox)
+		rows = append(rows, container.NewHBox(cells...))
 	}
-
 	w.gridObj = container.NewVBox(rows...)
 }

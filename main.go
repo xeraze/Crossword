@@ -6,6 +6,8 @@ import (
 	"crossword/ui"
 	"fmt"
 	"image/color"
+	"strings"
+	"unicode"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
@@ -21,94 +23,75 @@ func main() {
 
 	w := a.NewWindow("Кросворд — Історія України")
 	w.Resize(fyne.NewSize(1200, 750))
-
-	var refreshAll func()
+	w.SetFixedSize(false)
 
 	generateGame := func() *game.GameState {
-		grid := crossword.NewCrosswordGrid(16, 14)
-		wordList := crossword.GetWordList()
-		for attempt := 0; attempt < 10; attempt++ {
-			if grid.Generate(wordList) {
-				gs := game.NewGame(grid)
-				gs.IsHorizontal = true
-				return gs
+		words := crossword.GetWordList()
+		for attempt := 0; attempt < 20; attempt++ {
+			grid := crossword.NewCrosswordGrid(16, 14)
+			if grid.Generate(words) {
+				return game.NewGame(grid)
 			}
 		}
 		return nil
 	}
 
-	initialGS := generateGame()
-	if initialGS == nil {
-		dialog.ShowInformation("Помилка", "Не вдалося згенерувати кросворд.", w)
+	initial := generateGame()
+	if initial == nil {
+		dialog.ShowInformation("Помилка", "Не вдалося згенерувати кросворд. Спробуйте запустити гру ще раз.", w)
 		w.ShowAndRun()
 		return
 	}
 
-	cw := ui.NewCrosswordWidget(initialGS, 34, nil)
-	cw.SetOnTap(func(row, col int) {
-		g := cw.GetGame()
-		g.SelectedRow = row
-		g.SelectedCol = col
-		refreshAll()
-	})
-
-	sb := ui.NewSidebar(initialGS)
-	sb.OnRefresh = func() {
+	cw := ui.NewCrosswordWidget(initial, 34, nil)
+	sb := ui.NewSidebar(initial)
+	sb.Window = w
+	winShown := false
+	refreshAll := func() {
 		cw.Refresh()
 		sb.Refresh()
-		if cw.GetGame().Finished {
+		if cw.GetGame().Finished && !cw.GetGame().Revealed && !winShown {
+			winShown = true
 			elapsed := cw.GetGame().Elapsed
-			minutes := int(elapsed.Minutes())
-			seconds := int(elapsed.Seconds()) % 60
-			dialog.ShowInformation("Вітаємо!",
-				fmt.Sprintf("Кросворд розв'язано!\nЧас: %02d:%02d", minutes, seconds), w)
+			minutes, seconds := int(elapsed.Minutes()), int(elapsed.Seconds())%60
+			dialog.ShowInformation("Вітаємо!", fmt.Sprintf("Кросворд розв'язано!\nЧас: %02d:%02d", minutes, seconds), w)
 		}
 	}
+	cw.SetOnTap(func(row, col int) { cw.GetGame().SelectCell(row, col); refreshAll() })
+	sb.OnRefresh = refreshAll
 	sb.OnNewGame = func() {
-		newGS := generateGame()
-		if newGS == nil {
+		newGame := generateGame()
+		if newGame == nil {
+			dialog.ShowInformation("Помилка", "Не вдалося згенерувати новий кросворд.", w)
 			return
 		}
-		cw.SetGame(newGS)
-		cw.SetOnTap(func(row, col int) {
-			g := cw.GetGame()
-			g.SelectedRow = row
-			g.SelectedCol = col
-			refreshAll()
-		})
-		sb.Game = newGS
+		winShown = false
+		cw.SetGame(newGame)
+		sb.Game = newGame
 		sb.RebuildClues()
 		refreshAll()
 	}
-	refreshAll = sb.OnRefresh
 
-	titleText := canvas.NewText("КРОСВОРД", color.RGBA{120, 170, 230, 255})
-	titleText.TextSize = 26
-	titleText.TextStyle = fyne.TextStyle{Bold: true}
-	titleText.Alignment = fyne.TextAlignCenter
-
-	subtitleText := canvas.NewText("Історія України", color.RGBA{100, 130, 165, 255})
-	subtitleText.TextSize = 13
-	subtitleText.Alignment = fyne.TextAlignCenter
-
-	header := container.NewVBox(
-		layout.NewSpacer(),
-		titleText,
-		subtitleText,
-		layout.NewSpacer(),
-	)
-
-	gridContainer := container.NewPadded(cw)
-	leftPanel := container.NewBorder(header, nil, nil, nil, gridContainer)
+	title := canvas.NewText("КРОСВОРД", color.RGBA{125, 175, 235, 255})
+	title.TextSize = 26
+	title.TextStyle = fyne.TextStyle{Bold: true}
+	title.Alignment = fyne.TextAlignCenter
+	subtitle := canvas.NewText("Історія України", color.RGBA{155, 170, 190, 255})
+	subtitle.TextSize = 13
+	subtitle.Alignment = fyne.TextAlignCenter
+	header := container.NewVBox(layout.NewSpacer(), title, subtitle, layout.NewSpacer())
+	gridScroll := container.NewScroll(cw)
+	leftPanel := container.NewBorder(header, nil, nil, nil, container.NewPadded(gridScroll))
 	rightPanel := sb.Build()
-
 	split := container.NewHSplit(leftPanel, rightPanel)
 	split.SetOffset(0.58)
-
 	w.SetContent(split)
 
 	w.Canvas().SetOnTypedKey(func(ev *fyne.KeyEvent) {
 		g := cw.GetGame()
+		if g == nil || g.Finished {
+			return
+		}
 		switch ev.Name {
 		case fyne.KeyUp:
 			g.MoveUp()
@@ -118,50 +101,34 @@ func main() {
 			g.MoveLeft()
 		case fyne.KeyRight:
 			g.MoveRight()
-		case fyne.KeySpace:
+		case fyne.KeySpace, fyne.KeyEnter:
 			g.ToggleDirection()
 		case fyne.KeyBackspace:
 			g.RemoveLetter()
-		case fyne.KeyEnter:
-			g.ToggleDirection()
+		default:
+			return
 		}
 		refreshAll()
 	})
 
-	w.Canvas().SetOnTypedRune(func(r rune) {
+	// Physical QWERTY positions mapped to the Ukrainian keyboard layout.
+	const latinKeys = "qwertyuiop[]asdfghjkl;'zxcvbnm,."
+	const ukrainianKeys = "йцукенгшщзхїфівапролджєячсмитьбю"
+	keyMap := make(map[rune]rune, len(latinKeys))
+	for i, key := range latinKeys {
+		keyMap[key] = []rune(ukrainianKeys)[i]
+	}
+	w.Canvas().SetOnTypedRune(func(input rune) {
 		g := cw.GetGame()
-		handled := false
-		if r >= 'а' && r <= 'я' {
-			g.SetLetter(r - 32)
-			handled = true
-		} else if r >= 'А' && r <= 'Я' {
-			g.SetLetter(r)
-			handled = true
-		} else if r == 'і' || r == 'І' {
-			g.SetLetter('І')
-			handled = true
-		} else if r == 'ї' || r == 'Ї' {
-			g.SetLetter('Ї')
-			handled = true
-		} else if r == 'є' || r == 'Є' {
-			g.SetLetter('Є')
-			handled = true
-		} else if r >= 'a' && r <= 'z' {
-			ru := []rune("АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯ")
-			idx := int(r - 'a')
-			if idx < len(ru) {
-				g.SetLetter(ru[idx])
-				handled = true
-			}
-		} else if r >= 'A' && r <= 'Z' {
-			ru := []rune("АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯ")
-			idx := int(r - 'A')
-			if idx < len(ru) {
-				g.SetLetter(ru[idx])
-				handled = true
-			}
+		if g == nil || g.Finished {
+			return
 		}
-		if handled {
+		letter := unicode.ToUpper(input)
+		if mapped, ok := keyMap[unicode.ToLower(input)]; ok {
+			letter = unicode.ToUpper(mapped)
+		}
+		if strings.ContainsRune("АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯ", letter) {
+			g.SetLetter(letter)
 			refreshAll()
 		}
 	})
@@ -169,6 +136,5 @@ func main() {
 	done := make(chan struct{})
 	sb.StartTimer(done)
 	defer close(done)
-
 	w.ShowAndRun()
 }

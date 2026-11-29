@@ -9,20 +9,27 @@ import (
 type GameState struct {
 	Grid         *crossword.CrosswordGrid
 	Board        [][]rune
+	Errors       [][]bool
 	SelectedRow  int
 	SelectedCol  int
 	IsHorizontal bool
 	StartTime    time.Time
 	Elapsed      time.Duration
 	Finished     bool
+	Revealed     bool
 }
 
 func NewGame(grid *crossword.CrosswordGrid) *GameState {
 	state := &GameState{Grid: grid, StartTime: time.Now(), IsHorizontal: true}
+	if grid == nil {
+		return state
+	}
 	state.Board = make([][]rune, grid.Height)
+	state.Errors = make([][]bool, grid.Height)
 	foundSelection := false
 	for row := range state.Board {
 		state.Board[row] = make([]rune, grid.Width)
+		state.Errors[row] = make([]bool, grid.Width)
 		for col := range state.Board[row] {
 			if grid.Cells[row][col].IsBlack {
 				state.Board[row][col] = -1
@@ -32,10 +39,8 @@ func NewGame(grid *crossword.CrosswordGrid) *GameState {
 			}
 		}
 	}
-	if word := state.wordAt(state.SelectedRow, state.SelectedCol, true); word == nil {
-		if word := state.wordAt(state.SelectedRow, state.SelectedCol, false); word != nil {
-			state.IsHorizontal = false
-		}
+	if state.wordAt(state.SelectedRow, state.SelectedCol, true) == nil && state.wordAt(state.SelectedRow, state.SelectedCol, false) != nil {
+		state.IsHorizontal = false
 	}
 	return state
 }
@@ -82,10 +87,12 @@ func (gs *GameState) SelectCell(row, col int) {
 }
 
 func (gs *GameState) SelectWord(number int, horizontal bool) {
+	if gs == nil || gs.Grid == nil {
+		return
+	}
 	for _, word := range gs.Grid.PlacedWords {
 		if word.Num == number && word.IsHor == horizontal {
-			gs.SelectedRow, gs.SelectedCol = word.Row, word.Col
-			gs.IsHorizontal = horizontal
+			gs.SelectedRow, gs.SelectedCol, gs.IsHorizontal = word.Row, word.Col, horizontal
 			return
 		}
 	}
@@ -96,6 +103,7 @@ func (gs *GameState) SetLetter(letter rune) {
 		return
 	}
 	gs.Board[gs.SelectedRow][gs.SelectedCol] = letter
+	gs.Errors[gs.SelectedRow][gs.SelectedCol] = false
 	gs.moveWithinWord(1)
 	if gs.IsComplete() {
 		gs.finish()
@@ -108,10 +116,12 @@ func (gs *GameState) RemoveLetter() {
 	}
 	if gs.Board[gs.SelectedRow][gs.SelectedCol] > 0 || gs.Board[gs.SelectedRow][gs.SelectedCol] == -2 {
 		gs.Board[gs.SelectedRow][gs.SelectedCol] = 0
+		gs.Errors[gs.SelectedRow][gs.SelectedCol] = false
 		return
 	}
 	if gs.moveWithinWord(-1) {
 		gs.Board[gs.SelectedRow][gs.SelectedCol] = 0
+		gs.Errors[gs.SelectedRow][gs.SelectedCol] = false
 	}
 }
 
@@ -121,10 +131,8 @@ func (gs *GameState) moveWithinWord(delta int) bool {
 		return false
 	}
 	length := len([]rune(word.Word))
-	index := 0
-	if word.IsHor {
-		index = gs.SelectedCol - word.Col
-	} else {
+	index := gs.SelectedCol - word.Col
+	if !word.IsHor {
 		index = gs.SelectedRow - word.Row
 	}
 	next := index + delta
@@ -144,8 +152,6 @@ func (gs *GameState) MoveRight() { gs.moveBy(1, 0) }
 func (gs *GameState) MoveUp()    { gs.moveBy(-1, 1) }
 func (gs *GameState) MoveDown()  { gs.moveBy(1, 1) }
 
-// moveBy uses the active word when the requested axis matches its direction.
-// Otherwise it changes direction only when the selected cell is an intersection.
 func (gs *GameState) moveBy(delta, axis int) {
 	wantHorizontal := axis == 0
 	if gs.IsHorizontal == wantHorizontal {
@@ -171,21 +177,17 @@ func (gs *GameState) GetCurrentClue() string {
 	return ""
 }
 
+// CheckAnswers marks incorrect cells without destroying the letters entered by the player.
 func (gs *GameState) CheckAnswers() {
-	if gs.Finished {
+	if gs.Finished || gs.Grid == nil {
 		return
 	}
-	for _, word := range gs.Grid.PlacedWords {
-		for i, expected := range []rune(word.Word) {
-			row, col := word.Row, word.Col
-			if word.IsHor {
-				col += i
-			} else {
-				row += i
+	for row := range gs.Board {
+		for col := range gs.Board[row] {
+			if gs.Grid.Cells[row][col].IsBlack {
+				continue
 			}
-			if gs.Board[row][col] != expected {
-				gs.Board[row][col] = -2
-			}
+			gs.Errors[row][col] = gs.Board[row][col] != gs.Grid.Cells[row][col].Letter
 		}
 	}
 	if gs.IsComplete() {
@@ -198,12 +200,16 @@ func (gs *GameState) RevealLetter() {
 		return
 	}
 	gs.Board[gs.SelectedRow][gs.SelectedCol] = gs.Grid.Cells[gs.SelectedRow][gs.SelectedCol].Letter
+	gs.Errors[gs.SelectedRow][gs.SelectedCol] = false
 	if gs.IsComplete() {
 		gs.finish()
 	}
 }
 
 func (gs *GameState) RevealAll() {
+	if gs == nil || gs.Grid == nil {
+		return
+	}
 	for _, word := range gs.Grid.PlacedWords {
 		for i, letter := range []rune(word.Word) {
 			row, col := word.Row, word.Col
@@ -213,14 +219,20 @@ func (gs *GameState) RevealAll() {
 				row += i
 			}
 			gs.Board[row][col] = letter
+			gs.Errors[row][col] = false
 		}
 	}
+	gs.Revealed = true
 	gs.finish()
 }
 
 func (gs *GameState) Reset() {
+	if gs == nil || gs.Grid == nil {
+		return
+	}
 	for row := range gs.Board {
 		for col := range gs.Board[row] {
+			gs.Errors[row][col] = false
 			if gs.Grid.Cells[row][col].IsBlack {
 				gs.Board[row][col] = -1
 			} else {
@@ -228,12 +240,13 @@ func (gs *GameState) Reset() {
 			}
 		}
 	}
-	gs.StartTime = time.Now()
-	gs.Elapsed = 0
-	gs.Finished = false
+	gs.StartTime, gs.Elapsed, gs.Finished, gs.Revealed = time.Now(), 0, false, false
 }
 
 func (gs *GameState) IsComplete() bool {
+	if gs == nil || gs.Grid == nil || len(gs.Grid.PlacedWords) == 0 {
+		return false
+	}
 	for _, word := range gs.Grid.PlacedWords {
 		for i, expected := range []rune(word.Word) {
 			row, col := word.Row, word.Col
@@ -247,15 +260,14 @@ func (gs *GameState) IsComplete() bool {
 			}
 		}
 	}
-	return len(gs.Grid.PlacedWords) > 0
+	return true
 }
 
 func (gs *GameState) finish() {
-	if gs.Finished {
+	if gs == nil || gs.Finished {
 		return
 	}
-	gs.Elapsed = time.Since(gs.StartTime)
-	gs.Finished = true
+	gs.Elapsed, gs.Finished = time.Since(gs.StartTime), true
 }
 
 func (gs *GameState) GetNumberAt(row, col int) int {
